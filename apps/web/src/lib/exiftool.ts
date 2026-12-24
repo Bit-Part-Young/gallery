@@ -1,47 +1,20 @@
 import { isExiftoolLoadedAtom } from '~/atoms/app'
 
 import { jotaiStore } from './jotai'
-import zeroperlWasmUrl from './zeroperl.wasm?url'
 
-const fetchZeroperlWasm = (..._args: unknown[]) => fetch(zeroperlWasmUrl)
-
+/**
+ * Lightweight stub: standard EXIF metadata is already extracted at build time
+ * into photos-manifest.json. Disabling client-side zeroperl.wasm removes ~24 MB
+ * from the production bundle.
+ */
 class ExifToolManagerStatic {
-  private isLoaded = false
-
-  private exifTool: typeof import('@uswriting/exiftool') | null = null
-
   async load() {
-    if (this.isLoaded) {
-      return
-    }
-    const exiftool = await import('@uswriting/exiftool')
-    this.exifTool = exiftool
-    this.isLoaded = true
-
-    jotaiStore.set(isExiftoolLoadedAtom, true)
+    jotaiStore.set(isExiftoolLoadedAtom, false)
   }
 
-  constructor() {
-    this.load()
-  }
-
-  async parse(buffer: Blob, filename?: string) {
-    if (!this.exifTool) {
-      await this.load()
-    }
-
-    if (!this.exifTool) {
-      throw new Error('ExifTool not loaded')
-    }
-    const metadata = await this.exifTool.parseMetadata(new File([buffer], `/afilmory/${filename}`), {
-      fetch: fetchZeroperlWasm,
-    })
-
-    if (!metadata.success) {
-      throw new Error(metadata.error)
-    }
-
-    return metadata.data
+  async parse(_buffer: Blob, _filename?: string): Promise<string> {
+    throw new Error('Client-side raw ExifTool WASM is disabled to keep bundle lightweight')
   }
 }
+
 export const ExifToolManager = new ExifToolManagerStatic()
