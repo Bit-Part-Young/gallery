@@ -3,11 +3,13 @@
  * 上传本地照片 / Live Photo 目录到 Cloudflare R2（S3 兼容 API）
  *
  * 用法：
- *   pnpm upload:r2                          # 默认上传 ~/Downloads/LivePhotos
- *   pnpm upload:r2 /path/to/photos          # 上传指定目录
- *   pnpm upload:r2 /path/to/photos --force  # 强制覆盖已存在文件
- *   pnpm upload:r2 /path/to/photos --build  # 上传后自动执行 pnpm run build:manifest
- *   pnpm upload:r2 /path/to/photos --flat   # 扁平化上传（忽略子目录层级）
+ *   pnpm upload:r2                             # 默认上传 ~/Downloads/LivePhotos（自动优先上传 IMG_E* 编辑版）
+ *   pnpm upload:r2 /path/to/photos             # 上传指定目录
+ *   pnpm upload:r2 /path/to/photos --dry-run   # 仅预览筛选与上传计划，不实际上传
+ *   pnpm upload:r2 /path/to/photos --force     # 强制覆盖已存在文件
+ *   pnpm upload:r2 /path/to/photos --build     # 上传后自动执行 pnpm run build:manifest
+ *   pnpm upload:r2 /path/to/photos --flat      # 扁平化上传（忽略子目录层级）
+ *   pnpm upload:r2 /path/to/photos --keep-originals # 同时保留未编辑原图（默认跳过）
  */
 
 import 'dotenv/config'
@@ -125,6 +127,84 @@ async function signedS3Request(
   })
 }
 
+const VIDEO_EXTS = new Set(['.mov', '.mp4'])
+
+interface UploadItem {
+  filePath: string
+  relPath: string
+}
+
+function resolveUploadItems(
+  files: string[],
+  sourceDir: string,
+  options: { flat: boolean, keepOriginals: boolean },
+): { items: UploadItem[], filteredOut: string[] } {
+  const byDir = new Map<string, string[]>()
+  for (const filePath of files) {
+    const dir = path.dirname(filePath)
+    const list = byDir.get(dir) ?? []
+    list.push(filePath)
+    byDir.set(dir, list)
+  }
+
+  const items: UploadItem[] = []
+  const filteredOut: string[] = []
+
+  for (const [dir, dirFiles] of byDir) {
+    const editedImages = new Set<string>()
+    const editedVideos = new Set<string>()
+
+    if (!options.keepOriginals) {
+      for (const filePath of dirFiles) {
+        const ext = path.extname(filePath).toLowerCase()
+        const stem = path.basename(filePath, path.extname(filePath))
+        const match = /^IMG_E(\d+)$/i.exec(stem)
+        if (match) {
+          if (VIDEO_EXTS.has(ext)) {
+            editedVideos.add(match[1])
+          }
+          else {
+            editedImages.add(match[1])
+          }
+        }
+      }
+    }
+
+    for (const filePath of dirFiles) {
+      const ext = path.extname(filePath).toLowerCase()
+      const origExt = path.extname(filePath)
+      const stem = path.basename(filePath, origExt)
+      let targetName = path.basename(filePath)
+
+      if (!options.keepOriginals) {
+        const origMatch = /^IMG_(\d+)$/i.exec(stem)
+        if (origMatch) {
+          const num = origMatch[1]
+          const isVideo = VIDEO_EXTS.has(ext)
+          if (!isVideo && editedImages.has(num)) {
+            filteredOut.push(filePath)
+            continue
+          }
+          if (isVideo && editedVideos.has(num)) {
+            filteredOut.push(filePath)
+            continue
+          }
+          if (isVideo && !editedVideos.has(num) && editedImages.has(num)) {
+            // 仅编辑了静态图、未生成 IMG_E*.mov 时，将原视频配对重命名为 IMG_E* 以保留 Live Photo
+            targetName = `IMG_E${num}${ext}`
+          }
+        }
+      }
+
+      const relDir = options.flat ? '' : path.relative(sourceDir, dir).split(path.sep).join('/')
+      const relPath = relDir ? `${relDir}/${targetName}` : targetName
+      items.push({ filePath, relPath })
+    }
+  }
+
+  return { items, filteredOut }
+}
+
 function walkFiles(dir: string): string[] {
   const results: string[] = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -163,6 +243,8 @@ async function main() {
   const force = flags.has('--force')
   const flat = flags.has('--flat')
   const runBuild = flags.has('--build')
+  const dryRun = flags.has('--dry-run')
+  const keepOriginals = flags.has('--keep-originals')
 
   const rawDir = positional[0] ?? path.join(os.homedir(), 'Downloads', 'LivePhotos')
   const sourceDir = rawDir.startsWith('~/') ? path.join(os.homedir(), rawDir.slice(2)) : path.resolve(rawDir)
@@ -196,20 +278,37 @@ async function main() {
     return
   }
 
+  const { items, filteredOut } = resolveUploadItems(files, sourceDir, { flat, keepOriginals })
+
   console.log(`📂 本地目录: ${sourceDir}`)
   console.log(`🪣 目标桶:   ${cfg.bucket}/${cfg.prefix}`)
-  console.log(`📄 待检查文件: ${files.length} 个\n`)
+  console.log(
+    `📄 扫描文件: ${files.length} 个 → 计划上传 ${items.length} 个（已过滤未编辑原件 ${filteredOut.length} 个）\n`,
+  )
+
+  for (const skippedOrig of filteredOut) {
+    console.log(`🧹 跳过未编辑原件（已优先选用编辑版）: ${path.relative(sourceDir, skippedOrig)}`)
+  }
+  if (filteredOut.length > 0) {
+    console.log()
+  }
 
   let uploaded = 0
   let skipped = 0
   let failed = 0
 
-  for (const filePath of files) {
-    const relPath = flat ? path.basename(filePath) : path.relative(sourceDir, filePath).split(path.sep).join('/')
+  for (const { filePath, relPath } of items) {
     const objectKey = `${cfg.prefix}${relPath}`
     const ext = path.extname(filePath).toLowerCase()
     const contentType = SUPPORTED_EXTS[ext] || 'application/octet-stream'
     const stat = fs.statSync(filePath)
+
+    if (dryRun) {
+      console.log(
+        `🔍 [dry-run] ${path.relative(sourceDir, filePath)} -> ${objectKey} (${formatBytes(stat.size)}, ${contentType})`,
+      )
+      continue
+    }
 
     if (!force) {
       const headRes = await signedS3Request(cfg, 'HEAD', objectKey)
