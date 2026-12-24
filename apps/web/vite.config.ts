@@ -47,10 +47,9 @@ if (process.env.CI) {
   })
 }
 const DEV_NEXT_JS = process.env.DEV_NEXT_JS === 'true'
+const BASE_PATH = process.env.VITE_BASE_PATH || '/'
 
-const ReactCompilerConfig = {
-  /* ... */
-}
+const ReactCompilerConfig = {/* ... */}
 
 const ROOT = fileURLToPath(new URL('./', import.meta.url))
 const routeGenPlugins: PluginOption[] = [
@@ -67,8 +66,8 @@ const staticWebBuildPlugins: PluginOption[] = [
   siteConfigInjectPlugin(),
   photosStaticPlugin(),
   VitePWA({
-    base: '/',
-    scope: '/',
+    base: BASE_PATH,
+    scope: BASE_PATH,
     registerType: 'autoUpdate',
     includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
     manifest: {
@@ -78,8 +77,8 @@ const staticWebBuildPlugins: PluginOption[] = [
       theme_color: '#1c1c1e',
       background_color: '#1c1c1e',
       display: 'standalone',
-      scope: '/',
-      start_url: '/',
+      scope: BASE_PATH,
+      start_url: BASE_PATH,
       icons: [
         {
           src: 'android-chrome-192x192.png',
@@ -176,7 +175,7 @@ const BUILD_FOR_SERVER_SERVE = process.env.BUILD_FOR_SERVER_SERVE === '1'
 // https://vitejs.dev/config/
 export default defineConfig(() => {
   return {
-    base: BUILD_FOR_SERVER_SERVE ? '/static/web/' : '/',
+    base: BUILD_FOR_SERVER_SERVE ? '/static/web/' : BASE_PATH,
     assetsInclude: ['**/*.wasm'],
     build: {
       rollupOptions: BUILD_FOR_SERVER_SERVE

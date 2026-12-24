@@ -1,0 +1,43 @@
+{
+  "name": "SLY Gallery",
+  "title": "SLY Gallery",
+  "description": "Capturing moments in life, with Live Photos and EXIF details.",
+  "url": "https://bit-part-young.github.io/gallery",
+  "accentColor": "#86c9ae",
+  "viewer": {
+    "regions": {
+      "accentSource": "system",
+      "labelPlacement": "edge"
+    }
+  },
+  "author": {
+    "name": "Bit-Part-Young",
+    "url": "https://github.com/Bit-Part-Young",
+    "avatar": "/avatar.png"
+  },
+  "social": {
+    "github": "Bit-Part-Young",
+    "twitter": ""
+  },
+  "map": [
+    "maplibre"
+  ],
+  "mapStyle": "builtin",
+  "mapProjection": "mercator",
+  "beian": {
+    "icp": {
+      "enabled": false,
+      "number": "",
+      "link": "https://beian.miit.gov.cn/"
+    },
+    "police": {
+      "enabled": false,
+      "number": "",
+      "code": "",
+      "icon": ""
+    }
+  },
+  "telemetry": {
+    "vibeloft": false
+  }
+}

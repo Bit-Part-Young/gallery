@@ -6,16 +6,21 @@ import { NotFound } from './components/common/NotFound'
 import { AppSkeleton } from './components/ui/app-skeleton'
 import { routes } from './generated-routes'
 
-export const router = createBrowserRouter([
+export const router = createBrowserRouter(
+  [
+    {
+      path: '/',
+      element: <App />,
+      children: routes,
+      errorElement: <ErrorElement />,
+      hydrateFallbackElement: <AppSkeleton />,
+    },
+    {
+      path: '*',
+      element: <NotFound />,
+    },
+  ],
   {
-    path: '/',
-    element: <App />,
-    children: routes,
-    errorElement: <ErrorElement />,
-    hydrateFallbackElement: <AppSkeleton />,
+    basename: import.meta.env.BASE_URL,
   },
-  {
-    path: '*',
-    element: <NotFound />,
-  },
-])
+)
